@@ -21,6 +21,8 @@
     .answer { border: 1px solid #d6dde5; border-radius: 10px; padding: 16px; margin: 12px 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; background: #fff; }
     .answer h2 { margin-top: 0; }
     .choose { width: 100%; text-align: left; margin-top: 8px; }
+    .choose.tie { background: #e9eef5; color: #17202a; border: 1px solid #cbd5e1; text-align: center; }
+    .tie-note { margin: 8px 0 0; padding: 12px 14px; background: #f5f7fa; border-radius: 9px; color: #465363; font-size: .92rem; }
     .progress { height: 9px; background: #e5eaf0; border-radius: 99px; overflow: hidden; margin: 12px 0 20px; }
     .bar { height: 100%; width: 0; background: #155eef; transition: width .2s; }
     .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
@@ -47,8 +49,13 @@
     <div id="prompt" class="answer"></div>
     <div class="answer"><h2>Odpowiedź A</h2><div id="answerA"></div><button id="chooseA" class="choose">Wybieram odpowiedź A</button></div>
     <div class="answer"><h2>Odpowiedź B</h2><div id="answerB"></div><button id="chooseB" class="choose">Wybieram odpowiedź B</button></div>
+    <div class="answer">
+      <h2>Remis</h2>
+      <p class="tie-note">Wybierz remis tylko wtedy, gdy po uważnym porównaniu naprawdę nie potrafisz wskazać, która odpowiedź jest lepsza — np. obie są równie dobre, równie słabe albo żadna nie ma wyraźnej przewagi.</p>
+      <button id="chooseT" class="choose tie">Nie potrafię wskazać lepszej odpowiedzi (remis)</button>
+    </div>
     <p id="message" role="alert"></p>
-    <p class="muted">Po wybraniu odpowiedzi przejdziesz do kolejnego pytania. Nie ma możliwości pominięcia pytania.</p>
+    <p class="muted">Po wybraniu A, B lub remisu przejdziesz do kolejnego pytania. Nie ma możliwości pominięcia pytania.</p>
   </section>
 
   <section id="done" class="panel hidden">
@@ -60,8 +67,8 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
   // UZUPEŁNIJ te dwie wartości danymi projektu Supabase.
-  const SUPABASE_URL = 'https://betcqgrtsvqkdlqmfpmv.supabase.co';
-  const SUPABASE_ANON_KEY = 'sb_publishable_vW0sDV_qhZzVT5Tm5l3yuQ_HFTfs2D7';
+  const SUPABASE_URL = 'WKLEJ_SUPABASE_PROJECT_URL';
+  const SUPABASE_ANON_KEY = 'WKLEJ_SUPABASE_ANON_KEY';
 
   const client = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
   const $ = (id) => document.getElementById(id);
@@ -93,6 +100,7 @@
     $('message').textContent = '';
     $('chooseA').disabled = false;
     $('chooseB').disabled = false;
+    $('chooseT').disabled = false;
     show('survey');
   }
   async function loadSurvey() {
@@ -122,6 +130,7 @@
     if (!currentPair) return;
     $('chooseA').disabled = true;
     $('chooseB').disabled = true;
+    $('chooseT').disabled = true;
     $('message').textContent = 'Zapisywanie odpowiedzi…';
     const { data, error } = await client.rpc('save_survey_vote', {
       p_token: participantToken,
@@ -132,6 +141,7 @@
       $('message').textContent = error?.message || data?.message || 'Nie udało się zapisać odpowiedzi. Spróbuj ponownie.';
       $('chooseA').disabled = false;
       $('chooseB').disabled = false;
+      $('chooseT').disabled = false;
       return;
     }
     currentPair.selected = displayChoice;
@@ -142,6 +152,7 @@
   $('start').addEventListener('click', start);
   $('chooseA').addEventListener('click', () => vote('A'));
   $('chooseB').addEventListener('click', () => vote('B'));
+  $('chooseT').addEventListener('click', () => vote('T'));
   $('token').addEventListener('keydown', e => { if (e.key === 'Enter') start(); });
   const remembered = localStorage.getItem('human_eval_token');
   if (remembered) $('token').value = remembered;
