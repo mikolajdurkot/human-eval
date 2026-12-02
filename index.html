@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ocena odpowiedzi AI</title>
+  <style>
+    :root { color-scheme: light; font-family: system-ui, -apple-system, Segoe UI, sans-serif; }
+    body { margin: 0; background: #f4f6f8; color: #17202a; }
+    main { width: min(850px, calc(100% - 32px)); margin: 40px auto; }
+    .panel { background: white; border: 1px solid #dfe4ea; border-radius: 14px; padding: 24px; box-shadow: 0 5px 22px #1522380c; }
+    h1 { margin-top: 0; font-size: 1.65rem; }
+    h2 { font-size: 1.1rem; margin-bottom: 8px; }
+    p { line-height: 1.55; }
+    .muted { color: #65717e; font-size: .94rem; }
+    .hidden { display: none !important; }
+    input { width: 100%; box-sizing: border-box; padding: 12px; border: 1px solid #bdc7d1; border-radius: 8px; font-size: 1rem; margin: 8px 0 12px; }
+    button { border: 0; border-radius: 9px; padding: 12px 18px; font-size: 1rem; cursor: pointer; background: #155eef; color: white; }
+    button:disabled { opacity: .55; cursor: wait; }
+    button.secondary { background: #e9eef5; color: #17202a; }
+    .answer { border: 1px solid #d6dde5; border-radius: 10px; padding: 16px; margin: 12px 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; background: #fff; }
+    .answer h2 { margin-top: 0; }
+    .choose { width: 100%; text-align: left; margin-top: 8px; }
+    .progress { height: 9px; background: #e5eaf0; border-radius: 99px; overflow: hidden; margin: 12px 0 20px; }
+    .bar { height: 100%; width: 0; background: #155eef; transition: width .2s; }
+    .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+    #message { margin-top: 12px; color: #a12622; }
+    footer { text-align: center; color: #78838e; font-size: .85rem; margin: 18px; }
+  </style>
+</head>
+<body>
+<main>
+  <section id="login" class="panel">
+    <h1>Ocena odpowiedzi AI</h1>
+    <p>Przeczytaj pytanie i obie odpowiedzi. Wybierz tę, która Twoim zdaniem lepiej odpowiada na pytanie.</p>
+    <p class="muted">Możesz przerwać w dowolnym momencie. Twoje odpowiedzi zapisują się automatycznie. Aby wrócić do ankiety, użyj tego samego kodu uczestnika.</p>
+    <label for="token"><strong>Kod uczestnika</strong></label>
+    <input id="token" autocomplete="off" placeholder="Wpisz otrzymany kod">
+    <button id="start">Rozpocznij / wróć do ankiety</button>
+    <div id="loginMessage" role="status"></div>
+  </section>
+
+  <section id="survey" class="panel hidden">
+    <div class="row"><strong id="counter">Pytanie</strong><span id="saved" class="muted">Postęp zapisuje się automatycznie</span></div>
+    <div class="progress"><div id="bar" class="bar"></div></div>
+    <h2>Prompt</h2>
+    <div id="prompt" class="answer"></div>
+    <div class="answer"><h2>Odpowiedź A</h2><div id="answerA"></div><button id="chooseA" class="choose">Wybieram odpowiedź A</button></div>
+    <div class="answer"><h2>Odpowiedź B</h2><div id="answerB"></div><button id="chooseB" class="choose">Wybieram odpowiedź B</button></div>
+    <p id="message" role="alert"></p>
+    <p class="muted">Po wybraniu odpowiedzi przejdziesz do kolejnego pytania. Nie ma możliwości pominięcia pytania.</p>
+  </section>
+
+  <section id="done" class="panel hidden">
+    <h1>Dziękujemy!</h1>
+    <p>Wszystkie odpowiedzi zostały zapisane. Ankieta dla tego kodu została zakończona.</p>
+  </section>
+</main>
+<footer>Badanie jakości odpowiedzi modeli językowych</footer>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+  // UZUPEŁNIJ te dwie wartości danymi projektu Supabase.
+  const SUPABASE_URL = 'https://betcqgrtsvqkdlqmfpmv.supabase.co/rest/v1/';
+  const SUPABASE_ANON_KEY = 'sb_publishable_vW0sDV_qhZzVT5Tm5l3yuQ_HFTfs2D7';
+
+  const client = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+  const $ = (id) => document.getElementById(id);
+  let participantToken = '';
+  let surveyData = null;
+  let currentPair = null;
+
+  function show(section) {
+    ['login', 'survey', 'done'].forEach(id => $(id).classList.toggle('hidden', id !== section));
+  }
+  function showError(message) { $('loginMessage').textContent = message; }
+  function updateProgress() {
+    const total = surveyData.total;
+    const done = surveyData.completed_count;
+    $('counter').textContent = `Oceniono ${done} z ${total}`;
+    $('bar').style.width = `${total ? done / total * 100 : 100}%`;
+  }
+  function nextUnanswered() {
+    return surveyData.pairs.find(pair => pair.selected === null);
+  }
+  function renderQuestion() {
+    updateProgress();
+    const pair = nextUnanswered();
+    if (!pair) { show('done'); return; }
+    currentPair = pair;
+    $('prompt').textContent = pair.prompt;
+    $('answerA').textContent = pair.answer_a;
+    $('answerB').textContent = pair.answer_b;
+    $('message').textContent = '';
+    $('chooseA').disabled = false;
+    $('chooseB').disabled = false;
+    show('survey');
+  }
+  async function loadSurvey() {
+    const { data, error } = await client.rpc('start_or_resume_survey', { p_token: participantToken });
+    if (error) throw error;
+    if (!data || data.status === 'invalid_token') throw new Error('Nieprawidłowy kod uczestnika. Sprawdź, czy został wpisany poprawnie.');
+    if (data.status === 'completed') { show('done'); return; }
+    surveyData = data;
+    renderQuestion();
+  }
+  async function start() {
+    participantToken = $('token').value.trim().toUpperCase();
+    if (!participantToken) { showError('Wpisz kod uczestnika.'); return; }
+    if (SUPABASE_URL.includes('WKLEJ_') || SUPABASE_ANON_KEY.includes('WKLEJ_')) {
+      showError('Najpierw skonfiguruj adres i klucz Supabase w pliku index.html.'); return;
+    }
+    $('start').disabled = true;
+    showError('Ładowanie ankiety…');
+    try {
+      localStorage.setItem('human_eval_token', participantToken);
+      await loadSurvey();
+      showError('');
+    } catch (e) { showError(e.message || 'Nie udało się połączyć z bazą.'); }
+    finally { $('start').disabled = false; }
+  }
+  async function vote(displayChoice) {
+    if (!currentPair) return;
+    $('chooseA').disabled = true;
+    $('chooseB').disabled = true;
+    $('message').textContent = 'Zapisywanie odpowiedzi…';
+    const { data, error } = await client.rpc('save_survey_vote', {
+      p_token: participantToken,
+      p_pair_id: currentPair.pair_id,
+      p_choice: displayChoice
+    });
+    if (error || !data || data.status === 'error') {
+      $('message').textContent = error?.message || data?.message || 'Nie udało się zapisać odpowiedzi. Spróbuj ponownie.';
+      $('chooseA').disabled = false;
+      $('chooseB').disabled = false;
+      return;
+    }
+    currentPair.selected = displayChoice;
+    surveyData.completed_count = data.completed_count;
+    if (data.status === 'completed') { show('done'); return; }
+    renderQuestion();
+  }
+  $('start').addEventListener('click', start);
+  $('chooseA').addEventListener('click', () => vote('A'));
+  $('chooseB').addEventListener('click', () => vote('B'));
+  $('token').addEventListener('keydown', e => { if (e.key === 'Enter') start(); });
+  const remembered = localStorage.getItem('human_eval_token');
+  if (remembered) $('token').value = remembered;
+</script>
+</body>
+</html>
