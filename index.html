@@ -28,13 +28,30 @@
     .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
     #message { margin-top: 12px; color: #a12622; }
     footer { text-align: center; color: #78838e; font-size: .85rem; margin: 18px; }
+
+    /* Renderowane odpowiedzi modelu (Markdown + LaTeX) */
+    .md { white-space: normal; overflow-wrap: anywhere; line-height: 1.55; }
+    .md > :first-child { margin-top: 0; }
+    .md > :last-child { margin-bottom: 0; }
+    .md p { margin: .6em 0; }
+    .md h1, .md h2, .md h3, .md h4, .md h5, .md h6 { font-size: 1.02rem; margin: 1em 0 .4em; }
+    .md ul, .md ol { padding-left: 1.5em; margin: .5em 0; }
+    .md li { margin: .2em 0; }
+    .md pre { background: #f1f3f5; border: 1px solid #dfe4ea; border-radius: 8px; padding: 10px 12px; overflow-x: auto; white-space: pre; margin: .7em 0; }
+    .md code { font-family: ui-monospace, Consolas, monospace; font-size: .9em; background: #f1f3f5; padding: .1em .3em; border-radius: 4px; }
+    .md pre code { background: none; padding: 0; }
+    .md table { border-collapse: collapse; display: block; overflow-x: auto; max-width: 100%; margin: .7em 0; }
+    .md th, .md td { border: 1px solid #cfd6de; padding: 4px 8px; }
+    .md blockquote { margin: .6em 0; padding-left: .9em; border-left: 3px solid #cfd6de; color: #465363; }
+    .md .katex-display { overflow-x: auto; overflow-y: hidden; padding: 2px 0; }
   </style>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.19.1/dist/katex.min.css" integrity="sha384-WwGtaC6ywCHxA5cstpj/3+xIZvTez8dq2IcBQaXRkenHZ7FVVq1ZROtURwfbtTlG" crossorigin="anonymous">
 </head>
 <body>
 <main>
   <section id="login" class="panel">
     <h1>Ocena odpowiedzi AI</h1>
-    <p>Przeczytaj pytanie i obie odpowiedzi. Wybierz tę, która Twoim zdaniem lepiej odpowiada na pytanie (lub remis).</p>
+    <p>Przeczytaj pytanie i obie odpowiedzi. Wybierz tę, która Twoim zdaniem lepiej odpowiada na pytanie.</p>
     <p class="muted">Możesz przerwać w dowolnym momencie. Twoje odpowiedzi zapisują się automatycznie. Aby wrócić do ankiety, użyj tego samego kodu uczestnika.</p>
     <label for="token"><strong>Kod uczestnika</strong></label>
     <input id="token" autocomplete="off" placeholder="Wpisz otrzymany kod">
@@ -47,8 +64,8 @@
     <div class="progress"><div id="bar" class="bar"></div></div>
     <h2>Prompt</h2>
     <div id="prompt" class="answer"></div>
-    <div class="answer"><h2>Odpowiedź A</h2><div id="answerA"></div><button id="chooseA" class="choose">Wybieram odpowiedź A</button></div>
-    <div class="answer"><h2>Odpowiedź B</h2><div id="answerB"></div><button id="chooseB" class="choose">Wybieram odpowiedź B</button></div>
+    <div class="answer"><h2>Odpowiedź A</h2><div id="answerA" class="md"></div><button id="chooseA" class="choose">Wybieram odpowiedź A</button></div>
+    <div class="answer"><h2>Odpowiedź B</h2><div id="answerB" class="md"></div><button id="chooseB" class="choose">Wybieram odpowiedź B</button></div>
     <div class="answer">
       <h2>Remis</h2>
       <p class="tie-note">Wybierz remis tylko wtedy, gdy po uważnym porównaniu naprawdę nie potrafisz wskazać, która odpowiedź jest lepsza — np. obie są równie dobre, równie słabe albo żadna nie ma wyraźnej przewagi.</p>
@@ -64,14 +81,53 @@
   </section>
 </main>
 <footer>Badanie jakości odpowiedzi modeli językowych</footer>
+<script src="https://cdn.jsdelivr.net/npm/marked@18.2.1/lib/marked.umd.js" integrity="sha384-eGsnYqMR1DwKM8Hap0jzlzZulA9iLneQ1yxDuryiYhQd2xn7qVXF+6yXoP7plj95" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/dompurify@3.4.18/dist/purify.min.js" integrity="sha384-lkArbWjiZKuE+bzKbj1vOEF7DKYBDNvgwZMCt5OH8bdRB92zpzyNska9Q/XKPHQD" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/katex@0.19.1/dist/katex.min.js" integrity="sha384-a1WQdjRj162i159OYq041X6I4K8NenkrI09LlPmiHg0YOb7CR+wJOraXwK9abpnE" crossorigin="anonymous"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
   // UZUPEŁNIJ te dwie wartości danymi projektu Supabase.
-  const SUPABASE_URL = 'https://betcqgrtsvqkdlqmfpmv.supabase.co';
-  const SUPABASE_ANON_KEY = 'sb_publishable_vW0sDV_qhZzVT5Tm5l3yuQ_HFTfs2D7';
+  const SUPABASE_URL = 'WKLEJ_SUPABASE_PROJECT_URL';
+  const SUPABASE_ANON_KEY = 'WKLEJ_SUPABASE_ANON_KEY';
 
   const client = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
   const $ = (id) => document.getElementById(id);
+
+  // ---- Renderowanie odpowiedzi modelu: Markdown + LaTeX, z sanityzacją HTML ----
+  // Treść modelu jest traktowana jako niezaufana: surowy HTML jest zamieniany na tekst, a wynik przechodzi przez DOMPurify
+  // (bez obrazów, linków i atrybutów). Matematyka jest renderowana przez KaTeX z trust=false.
+  const ALLOWED_TAGS = ['p','br','strong','em','b','i','del','code','pre','ul','ol','li','blockquote','h1','h2','h3','h4','h5','h6','hr','table','thead','tbody','tr','th','td','span'];
+  const escapeHtml = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  function renderAnswer(target, text) {
+    text = String(text == null ? '' : text);
+    if (typeof marked === 'undefined' || typeof DOMPurify === 'undefined') {   // biblioteki się nie wczytały: zwykły tekst
+      target.style.whiteSpace = 'pre-wrap'; target.textContent = text; return;
+    }
+    target.style.whiteSpace = '';
+    const nonce = Math.random().toString(36).slice(2, 8);
+    const codes = [], maths = [];
+    const ph = (kind, arr, item) => { arr.push(item); return `qq${kind}${nonce}x${arr.length - 1}qq`; };
+    let s = text.replace(/\r\n?/g, '\n');
+    // 1) kod (bloki ``` i `inline`) nie może być traktowany jak matematyka
+    s = s.replace(/```[\s\S]*?(?:```|$)|`[^`\n]+`/g, (m) => ph('C', codes, m));
+    // 2) matematyka: \[ \], $$ $$, \( \) oraz samo \boxed{...} bez nawiasów
+    s = s.replace(/\\\[([\s\S]+?)\\\]/g, (m, t) => ph('M', maths, { tex: t.trim(), display: true }))
+         .replace(/\$\$([\s\S]+?)\$\$/g, (m, t) => ph('M', maths, { tex: t.trim(), display: true }))
+         .replace(/\\\(([\s\S]+?)\\\)/g, (m, t) => ph('M', maths, { tex: t.trim(), display: false }))
+         .replace(/\\boxed\{((?:[^{}]|\{[^{}]*\})*)\}/g, (m) => ph('M', maths, { tex: m, display: false }));
+    // 3) surowy HTML w odpowiedzi ma być widoczny jako tekst, a nie interpretowany
+    s = s.replace(/</g, '&lt;');
+    s = s.replace(new RegExp(`qqC${nonce}x(\\d+)qq`, 'g'), (m, i) => codes[+i]);
+    let html = marked.parse(s, { gfm: true, breaks: true });
+    html = DOMPurify.sanitize(html, { ALLOWED_TAGS: ALLOWED_TAGS, ALLOWED_ATTR: [] });
+    html = html.replace(new RegExp(`qqM${nonce}x(\\d+)qq`, 'g'), (m, i) => {
+      const { tex, display } = maths[+i];
+      if (typeof katex === 'undefined') return '<code>' + escapeHtml(tex) + '</code>';
+      try { return katex.renderToString(tex, { displayMode: display, throwOnError: false, strict: 'ignore', trust: false }); }
+      catch (e) { return '<code>' + escapeHtml(tex) + '</code>'; }
+    });
+    target.innerHTML = html;
+  }
   let participantToken = '';
   let surveyData = null;
   let currentPair = null;
@@ -95,8 +151,8 @@
     if (!pair) { show('done'); return; }
     currentPair = pair;
     $('prompt').textContent = pair.prompt;
-    $('answerA').textContent = pair.answer_a;
-    $('answerB').textContent = pair.answer_b;
+    renderAnswer($('answerA'), pair.answer_a);
+    renderAnswer($('answerB'), pair.answer_b);
     $('message').textContent = '';
     $('chooseA').disabled = false;
     $('chooseB').disabled = false;
